@@ -89,13 +89,17 @@ const World = (() => {
     return h;
   }
 
-  // runway + apron flattening, blended so the strip sits in the plain
+  // runway + apron flattening: the strip footprint is exactly at RUNWAY.elev
+  // (matching the drawn strip), blending to the plain only outside it
   function heightAt(x, z) {
-    let h = rawHeight(x, z);
     const rx = Math.abs(x - RUNWAY.x);
+    if (rx <= RUNWAY.width / 2 && z >= RUNWAY.zFar && z <= RUNWAY.zNear) {
+      return RUNWAY.elev;
+    }
+    let h = rawHeight(x, z);
     const rz = z < RUNWAY.zFar ? RUNWAY.zFar - z : (z > RUNWAY.zNear ? z - RUNWAY.zNear : 0);
     const rd = Math.hypot(Math.max(0, rx - RUNWAY.width / 2), rz);
-    const blend = 1 / (1 + Math.exp((rd - 55) / 26));
+    const blend = rd >= 110 ? 0 : 1 - smooth(rd / 110);
     h = h * (1 - blend) + RUNWAY.elev * blend;
     // station apron east of the strip
     const ad = Math.hypot(x - (RUNWAY.x + 95), z - 830);

@@ -124,6 +124,8 @@ const Flight = (() => {
         if (typeof Sound !== 'undefined') Sound.thud();
       } else if (!onStrip) {
         say('That is not the runway — take off and try again.');
+      } else {
+        say('On the strip but not lined up — align with the runway and try again.');
       }
     } else if (onStrip && state.delivered > 0) {
       say('Mail still aboard — the rings come first.');
@@ -135,7 +137,10 @@ const Flight = (() => {
     state.crashReason = reason;
     state.shake = 1;
     saveBest();
-    if (typeof Sound !== 'undefined') Sound.crash();
+    if (typeof Sound !== 'undefined') {
+      Sound.engine(0, 0, 'crashed');
+      Sound.crash();
+    }
   }
 
   function step(dt) {
@@ -174,7 +179,7 @@ const Flight = (() => {
 
     if (state.onGround) {
       state.roll += (0 - state.roll) * Math.min(1, dt * 6);
-      const canRotate = state.speed > 27;
+      const canRotate = state.speed > 27 && !state.landing;
       const targetPitch = canRotate ? Math.max(0, wantPitch) : 0;
       state.pitch += (targetPitch - state.pitch) * Math.min(1, dt * 3.2);
       // nose-wheel steering at taxi speed, rudder as she gathers pace
@@ -188,7 +193,15 @@ const Flight = (() => {
       state.prevPos = { ...state.pos };
       state.pos.x += Math.sin(state.heading) * state.speed * dt;
       state.pos.z += -Math.cos(state.heading) * state.speed * dt;
-      state.pos.y = World.heightAt(state.pos.x, state.pos.z) + GEAR_H;
+      const groundHere = World.heightAt(state.pos.x, state.pos.z);
+      if (groundHere < World.WATER_Y) {
+        // rolled into the lake: the water surface is the contact plane
+        state.pos.y = World.WATER_Y + GEAR_H;
+        state.vy = 0;
+        crash('She ditched in the caldera lake.');
+        return;
+      }
+      state.pos.y = groundHere + GEAR_H;
       state.vy = 0;
       if (canRotate && state.pitch > 0.07 && f.y > 0.05) {
         state.onGround = false;
@@ -230,12 +243,14 @@ const Flight = (() => {
       checkRing();
 
       const gy = World.heightAt(state.pos.x, state.pos.z);
-      if (state.pos.y - GEAR_H <= gy) {
+      // over water the surface itself is the contact plane, not the lake bed
+      const surfaceY = gy < World.WATER_Y ? World.WATER_Y : gy;
+      if (state.pos.y - GEAR_H <= surfaceY) {
         const sink = -state.vy;
         const slope = World.slopeAt(state.pos.x, state.pos.z);
         const steep = Math.hypot(slope.dx, slope.dz) > 0.55;
-        state.pos.y = gy + GEAR_H;
-        if (gy < World.WATER_Y + 0.4) { crash('She ditched in the caldera lake.'); return; }
+        state.pos.y = surfaceY + GEAR_H;
+        if (gy < World.WATER_Y) { crash('She ditched in the caldera lake.'); return; }
         if (sink > 7.5) { crash('That arrival bent the undercarriage.'); return; }
         if (steep && state.speed > 26) { crash('The hillside arrived first.'); return; }
         state.onGround = true;
